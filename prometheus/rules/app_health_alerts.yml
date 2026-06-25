@@ -1,0 +1,185 @@
+groups:
+  - name: app_health_alerts
+    interval: 30s
+    rules:
+
+      # ── Service down (probe failed) ────────────────────────────────────────
+      - alert: ServiceDown
+        expr: probe_success == 0
+        for: 1m
+        labels:
+          severity: critical
+          team: oncall
+          category: availability
+          pager: "true"
+        annotations:
+          summary: "Service {{ $labels.instance }} is DOWN"
+          description: >
+            Health check for {{ $labels.instance }} has been failing for 1+ minute.
+            The service may be completely unavailable.
+          runbook_url: "https://wiki.example.com/runbooks/service-down"
+          dashboard_url: "http://grafana:3000/d/app-health"
+
+      # ── Service response time too slow ─────────────────────────────────────
+      - alert: SlowResponseTime
+        expr: probe_duration_seconds > 2
+        for: 5m
+        labels:
+          severity: warning
+          team: developers
+          category: performance
+        annotations:
+          summary: "Slow response time for {{ $labels.instance }}"
+          description: >
+            {{ $labels.instance }} is responding slowly.
+            Current response time: {{ $value | printf "%.3f" }}s (threshold: 2s).
+
+      # ── SSL certificate expiry ─────────────────────────────────────────────
+      - alert: SSLCertExpiringWarning
+        expr: |
+          (probe_ssl_earliest_cert_expiry - time()) / 86400 < 30
+        for: 1h
+        labels:
+          severity: warning
+          team: infrastructure
+          category: security
+        annotations:
+          summary: "SSL certificate expiring soon for {{ $labels.instance }}"
+          description: >
+            SSL certificate for {{ $labels.instance }} expires in
+            {{ $value | printf "%.0f" }} days. Renew before it lapses.
+
+      - alert: SSLCertExpiryCritical
+        expr: |
+          (probe_ssl_earliest_cert_expiry - time()) / 86400 < 7
+        for: 1h
+        labels:
+          severity: critical
+          team: infrastructure
+          category: security
+          pager: "true"
+        annotations:
+          summary: "SSL certificate expiring in {{ $value | printf \"%.0f\" }} days for {{ $labels.instance }}"
+          description: >
+            CRITICAL: SSL certificate for {{ $labels.instance }} expires in
+            {{ $value | printf "%.0f" }} days. Users will see security warnings.
+
+      # ── HTTP error rate > 5% ───────────────────────────────────────────────
+      - alert: HighErrorRate
+        expr: |
+          (
+            sum by(job) (rate(http_requests_total{status=~"5.."}[5m]))
+            /
+            sum by(job) (rate(http_requests_total[5m]))
+          ) * 100 > 5
+        for: 5m
+        labels:
+          severity: warning
+          team: developers
+          category: errors
+        annotations:
+          summary: "High HTTP error rate for {{ $labels.job }}"
+          description: >
+            {{ $labels.job }} has a {{ $value | printf "%.2f" }}% HTTP 5xx error rate
+            over the last 5 minutes.
+
+      - alert: CriticalErrorRate
+        expr: |
+          (
+            sum by(job) (rate(http_requests_total{status=~"5.."}[5m]))
+            /
+            sum by(job) (rate(http_requests_total[5m]))
+          ) * 100 > 25
+        for: 2m
+        labels:
+          severity: critical
+          team: developers
+          category: errors
+          pager: "true"
+        annotations:
+          summary: "CRITICAL error rate for {{ $labels.job }}: {{ $value | printf \"%.2f\" }}%"
+          description: >
+            {{ $labels.job }} has a {{ $value | printf "%.2f" }}% HTTP 5xx error rate.
+            Service may be severely degraded.
+
+      # ── P95 latency above threshold ────────────────────────────────────────
+      - alert: HighP95Latency
+        expr: |
+          histogram_quantile(0.95,
+            sum by(le, job) (rate(http_request_duration_seconds_bucket[5m]))
+          ) > 1.0
+        for: 5m
+        labels:
+          severity: warning
+          team: developers
+          category: performance
+        annotations:
+          summary: "High P95 latency for {{ $labels.job }}"
+          description: >
+            P95 latency for {{ $labels.job }} is {{ $value | printf "%.3f" }}s
+            (threshold: 1.0s). Users may experience slowness.
+
+      # ── No traffic (dead service) ──────────────────────────────────────────
+      - alert: NoTrafficReceived
+        expr: |
+          sum by(job) (rate(http_requests_total[5m])) == 0
+        for: 10m
+        labels:
+          severity: warning
+          team: developers
+          category: availability
+        annotations:
+          summary: "No traffic to {{ $labels.job }} for 10 minutes"
+          description: >
+            {{ $labels.job }} has received zero HTTP requests in the last 10 minutes.
+            This may indicate the service is unreachable or routing is broken.
+
+      # ── Prometheus scrape failures ─────────────────────────────────────────
+      - alert: PrometheusScrapeFailed
+        expr: up == 0
+        for: 2m
+        labels:
+          severity: warning
+          team: infrastructure
+          category: monitoring
+        annotations:
+          summary: "Prometheus scrape failed for {{ $labels.job }}/{{ $labels.instance }}"
+          description: >
+            Prometheus cannot scrape metrics from {{ $labels.instance }}.
+            Monitoring data is missing for this target.
+
+      # ── Disk space running low ─────────────────────────────────────────────
+      - alert: DiskSpaceWarning
+        expr: |
+          (
+            (node_filesystem_size_bytes - node_filesystem_avail_bytes)
+            / node_filesystem_size_bytes
+          ) * 100 > 80
+        for: 5m
+        labels:
+          severity: warning
+          team: infrastructure
+          category: disk
+        annotations:
+          summary: "Disk usage at {{ $value | printf \"%.2f\" }}% on {{ $labels.instance }}"
+          description: >
+            Filesystem {{ $labels.mountpoint }} on {{ $labels.instance }}
+            is {{ $value | printf "%.2f" }}% full.
+
+      - alert: DiskSpaceCritical
+        expr: |
+          (
+            (node_filesystem_size_bytes - node_filesystem_avail_bytes)
+            / node_filesystem_size_bytes
+          ) * 100 > 95
+        for: 2m
+        labels:
+          severity: critical
+          team: infrastructure
+          category: disk
+          pager: "true"
+        annotations:
+          summary: "CRITICAL: Disk almost full on {{ $labels.instance }}"
+          description: >
+            Filesystem {{ $labels.mountpoint }} on {{ $labels.instance }}
+            is {{ $value | printf "%.2f" }}% full. Write failures imminent.

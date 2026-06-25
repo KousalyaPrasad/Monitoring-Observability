@@ -1,0 +1,159 @@
+global:
+  resolve_timeout: 5m
+  smtp_smarthost: 'smtp.gmail.com:587'
+  smtp_from: 'alerts@yourcompany.com'
+  smtp_auth_username: '${SMTP_USERNAME}'
+  smtp_auth_password: '${SMTP_PASSWORD}'
+  slack_api_url: '${SLACK_WEBHOOK_URL}'
+  pagerduty_url: 'https://events.pagerduty.com/v2/enqueue'
+
+# ── Templates ────────────────────────────────────────────────────────────────
+templates:
+  - '/etc/alertmanager/templates/*.tmpl'
+
+# ── Routing tree ─────────────────────────────────────────────────────────────
+route:
+  # Default receiver
+  receiver: 'slack-general'
+  group_by: ['alertname', 'cluster', 'severity']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+  routes:
+    # ── Critical alerts → PagerDuty + Slack ──────────────────────────────────
+    - match:
+        severity: critical
+      receiver: 'pagerduty-critical'
+      group_wait: 10s
+      repeat_interval: 1h
+      routes:
+        # CPU critical
+        - match:
+            category: cpu
+          receiver: 'pagerduty-critical'
+        # Memory critical
+        - match:
+            category: memory
+          receiver: 'pagerduty-critical'
+        # Availability critical
+        - match:
+            category: availability
+          receiver: 'pagerduty-critical'
+
+    # ── Warning alerts → Slack ────────────────────────────────────────────────
+    - match:
+        severity: warning
+      receiver: 'slack-warnings'
+      group_wait: 1m
+      repeat_interval: 6h
+
+    # ── Infrastructure team ───────────────────────────────────────────────────
+    - match:
+        team: infrastructure
+      receiver: 'slack-infra'
+      continue: true
+
+    # ── Developer team ────────────────────────────────────────────────────────
+    - match:
+        team: developers
+      receiver: 'slack-dev'
+      continue: true
+
+    # ── Security alerts ───────────────────────────────────────────────────────
+    - match:
+        category: security
+      receiver: 'email-security'
+      repeat_interval: 12h
+
+# ── Inhibition rules ─────────────────────────────────────────────────────────
+inhibit_rules:
+  # Silence warning if critical fires for same instance
+  - source_match:
+      severity: 'critical'
+    target_match:
+      severity: 'warning'
+    equal: ['alertname', 'instance']
+
+  # Silence all if ServiceDown fires
+  - source_match:
+      alertname: 'ServiceDown'
+    target_match_re:
+      alertname: '.+'
+    equal: ['instance']
+
+# ── Receivers ────────────────────────────────────────────────────────────────
+receivers:
+
+  - name: 'slack-general'
+    slack_configs:
+      - channel: '#alerts-general'
+        send_resolved: true
+        username: 'AlertManager'
+        icon_emoji: ':bell:'
+        title: '{{ template "slack.title" . }}'
+        text: '{{ template "slack.text" . }}'
+        color: '{{ template "slack.color" . }}'
+        actions:
+          - type: button
+            text: 'Runbook :book:'
+            url: '{{ (index .Alerts 0).Annotations.runbook_url }}'
+          - type: button
+            text: 'Dashboard :chart_with_upwards_trend:'
+            url: '{{ (index .Alerts 0).Annotations.dashboard_url }}'
+
+  - name: 'slack-warnings'
+    slack_configs:
+      - channel: '#alerts-warnings'
+        send_resolved: true
+        username: 'AlertManager'
+        icon_emoji: ':warning:'
+        title: '{{ template "slack.title" . }}'
+        text: '{{ template "slack.text" . }}'
+        color: 'warning'
+
+  - name: 'slack-infra'
+    slack_configs:
+      - channel: '#team-infrastructure'
+        send_resolved: true
+        username: 'AlertManager'
+        icon_emoji: ':hammer_and_wrench:'
+        title: '{{ template "slack.title" . }}'
+        text: '{{ template "slack.text" . }}'
+
+  - name: 'slack-dev'
+    slack_configs:
+      - channel: '#team-developers'
+        send_resolved: true
+        username: 'AlertManager'
+        icon_emoji: ':computer:'
+        title: '{{ template "slack.title" . }}'
+        text: '{{ template "slack.text" . }}'
+
+  - name: 'pagerduty-critical'
+    pagerduty_configs:
+      - routing_key: '${PAGERDUTY_ROUTING_KEY}'
+        send_resolved: true
+        severity: '{{ if eq .CommonLabels.severity "critical" }}critical{{ else }}warning{{ end }}'
+        description: '{{ template "pagerduty.description" . }}'
+        details:
+          summary: '{{ .CommonAnnotations.summary }}'
+          description: '{{ .CommonAnnotations.description }}'
+          runbook: '{{ .CommonAnnotations.runbook_url }}'
+    slack_configs:
+      - channel: '#alerts-critical'
+        send_resolved: true
+        username: 'AlertManager'
+        icon_emoji: ':rotating_light:'
+        title: ':rotating_light: CRITICAL: {{ template "slack.title" . }}'
+        text: '{{ template "slack.text" . }}'
+        color: 'danger'
+
+  - name: 'email-security'
+    email_configs:
+      - to: 'security-team@yourcompany.com'
+        send_resolved: true
+        subject: '[SECURITY ALERT] {{ .CommonAnnotations.summary }}'
+        body: '{{ template "email.body" . }}'
+        headers:
+          X-Priority: '1'

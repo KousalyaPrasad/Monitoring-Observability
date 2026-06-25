@@ -1,0 +1,107 @@
+groups:
+  - name: cpu_alerts
+    interval: 30s
+    rules:
+
+      # ── Warning: CPU usage > 75% for 5 minutes ─────────────────────────────
+      - alert: HighCPUUsageWarning
+        expr: |
+          (
+            100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100)
+          ) > 75
+        for: 5m
+        labels:
+          severity: warning
+          team: infrastructure
+          category: cpu
+        annotations:
+          summary: "High CPU usage on {{ $labels.instance }}"
+          description: >
+            CPU usage on {{ $labels.instance }} has been above 75% for the past 5 minutes.
+            Current value: {{ $value | printf "%.2f" }}%.
+          runbook_url: "https://wiki.example.com/runbooks/high-cpu"
+          dashboard_url: "http://grafana:3000/d/cpu-overview"
+
+      # ── Critical: CPU usage > 90% for 2 minutes ────────────────────────────
+      - alert: HighCPUUsageCritical
+        expr: |
+          (
+            100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100)
+          ) > 90
+        for: 2m
+        labels:
+          severity: critical
+          team: infrastructure
+          category: cpu
+          pager: "true"
+        annotations:
+          summary: "CRITICAL: CPU usage on {{ $labels.instance }} is {{ $value | printf \"%.2f\" }}%"
+          description: >
+            CPU usage on {{ $labels.instance }} has exceeded 90% for 2+ minutes.
+            Immediate action required. Value: {{ $value | printf "%.2f" }}%.
+          runbook_url: "https://wiki.example.com/runbooks/critical-cpu"
+          dashboard_url: "http://grafana:3000/d/cpu-overview"
+
+      # ── CPU Steal Time high (VM being throttled by hypervisor) ─────────────
+      - alert: HighCPUStealTime
+        expr: |
+          avg by(instance) (rate(node_cpu_seconds_total{mode="steal"}[5m])) * 100 > 10
+        for: 10m
+        labels:
+          severity: warning
+          team: infrastructure
+          category: cpu
+        annotations:
+          summary: "High CPU steal time on {{ $labels.instance }}"
+          description: >
+            CPU steal time on {{ $labels.instance }} is {{ $value | printf "%.2f" }}%.
+            The VM may be resource-constrained on the hypervisor.
+
+      # ── CPU I/O Wait high ──────────────────────────────────────────────────
+      - alert: HighCPUIoWait
+        expr: |
+          avg by(instance) (rate(node_cpu_seconds_total{mode="iowait"}[5m])) * 100 > 20
+        for: 5m
+        labels:
+          severity: warning
+          team: infrastructure
+          category: cpu
+        annotations:
+          summary: "High I/O wait on {{ $labels.instance }}"
+          description: >
+            CPU I/O wait on {{ $labels.instance }} is {{ $value | printf "%.2f" }}%.
+            Possible disk or network bottleneck.
+
+      # ── CPU throttling for containers ──────────────────────────────────────
+      - alert: ContainerCPUThrottling
+        expr: |
+          rate(container_cpu_cfs_throttled_seconds_total[5m])
+          / rate(container_cpu_cfs_periods_total[5m]) > 0.25
+        for: 5m
+        labels:
+          severity: warning
+          team: infrastructure
+          category: cpu
+        annotations:
+          summary: "Container {{ $labels.container }} is CPU throttled"
+          description: >
+            Container {{ $labels.container }} in pod {{ $labels.pod }}
+            is being CPU throttled {{ $value | humanizePercentage }} of the time.
+            Consider increasing CPU limits.
+
+      # ── Load average too high ──────────────────────────────────────────────
+      - alert: HighLoadAverage
+        expr: |
+          node_load15 / count by(instance) (
+            count by(instance, cpu) (node_cpu_seconds_total{mode="idle"})
+          ) > 0.8
+        for: 10m
+        labels:
+          severity: warning
+          team: infrastructure
+          category: cpu
+        annotations:
+          summary: "High load average on {{ $labels.instance }}"
+          description: >
+            15-minute load average on {{ $labels.instance }} is {{ $value | printf "%.2f" }}
+            per CPU core. System may be under heavy load.

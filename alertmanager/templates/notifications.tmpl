@@ -1,0 +1,59 @@
+{{ define "slack.color" -}}
+  {{- if eq .Status "firing" -}}
+    {{- if eq .CommonLabels.severity "critical" -}}danger{{- else -}}warning{{- end -}}
+  {{- else -}}good{{- end -}}
+{{- end }}
+
+{{ define "slack.title" -}}
+  [{{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }}]
+  {{ .CommonAnnotations.summary }}
+{{- end }}
+
+{{ define "slack.text" -}}
+  {{ range .Alerts -}}
+  *Alert:* {{ .Annotations.summary }}
+  *Description:* {{ .Annotations.description }}
+  *Severity:* {{ .Labels.severity }}
+  *Instance:* {{ .Labels.instance }}
+  *Started:* {{ .StartsAt | since }}
+  {{ if .Annotations.runbook_url }}*Runbook:* <{{ .Annotations.runbook_url }}|View Runbook>{{ end }}
+  ────────────────────
+  {{ end }}
+{{- end }}
+
+{{ define "pagerduty.description" -}}
+  [{{ .Status | toUpper }}] {{ .CommonAnnotations.summary }}
+  Severity: {{ .CommonLabels.severity }}
+  Instance: {{ .CommonLabels.instance }}
+{{- end }}
+
+{{ define "email.body" -}}
+<!DOCTYPE html>
+<html>
+<head><style>
+  body { font-family: Arial, sans-serif; }
+  .alert { border-left: 4px solid #e74c3c; padding: 10px; margin: 10px 0; }
+  .firing { border-color: #e74c3c; }
+  .resolved { border-color: #27ae60; }
+  .label { font-weight: bold; }
+</style></head>
+<body>
+  <h2>Alert: {{ .CommonAnnotations.summary }}</h2>
+  <p><strong>Status:</strong> {{ .Status | toUpper }}</p>
+  <p><strong>Severity:</strong> {{ .CommonLabels.severity }}</p>
+
+  {{ range .Alerts }}
+  <div class="alert {{ .Status }}">
+    <p><span class="label">Summary:</span> {{ .Annotations.summary }}</p>
+    <p><span class="label">Description:</span> {{ .Annotations.description }}</p>
+    <p><span class="label">Instance:</span> {{ .Labels.instance }}</p>
+    <p><span class="label">Started:</span> {{ .StartsAt }}</p>
+    {{ if .EndsAt }}<p><span class="label">Ended:</span> {{ .EndsAt }}</p>{{ end }}
+    {{ if .Annotations.runbook_url }}
+    <p><a href="{{ .Annotations.runbook_url }}">View Runbook</a></p>
+    {{ end }}
+  </div>
+  {{ end }}
+</body>
+</html>
+{{- end }}

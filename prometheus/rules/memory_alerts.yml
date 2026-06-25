@@ -1,0 +1,127 @@
+groups:
+  - name: memory_alerts
+    interval: 30s
+    rules:
+
+      # ── Warning: Memory usage > 80% ────────────────────────────────────────
+      - alert: HighMemoryUsageWarning
+        expr: |
+          (
+            1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)
+          ) * 100 > 80
+        for: 5m
+        labels:
+          severity: warning
+          team: infrastructure
+          category: memory
+        annotations:
+          summary: "High memory usage on {{ $labels.instance }}"
+          description: >
+            Memory usage on {{ $labels.instance }} is {{ $value | printf "%.2f" }}%.
+            Available: {{ with query "node_memory_MemAvailable_bytes{instance=\"" }}{{ . | first | value | humanize1024 }}{{ end }}B
+          runbook_url: "https://wiki.example.com/runbooks/high-memory"
+          dashboard_url: "http://grafana:3000/d/memory-overview"
+
+      # ── Critical: Memory usage > 95% ───────────────────────────────────────
+      - alert: HighMemoryUsageCritical
+        expr: |
+          (
+            1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)
+          ) * 100 > 95
+        for: 2m
+        labels:
+          severity: critical
+          team: infrastructure
+          category: memory
+          pager: "true"
+        annotations:
+          summary: "CRITICAL: Memory nearly exhausted on {{ $labels.instance }}"
+          description: >
+            Memory usage on {{ $labels.instance }} has reached {{ $value | printf "%.2f" }}%.
+            OOM killer may activate. Immediate action required.
+          runbook_url: "https://wiki.example.com/runbooks/critical-memory"
+
+      # ── Swap usage warning ─────────────────────────────────────────────────
+      - alert: HighSwapUsage
+        expr: |
+          (
+            (node_memory_SwapTotal_bytes - node_memory_SwapFree_bytes)
+            / node_memory_SwapTotal_bytes
+          ) * 100 > 50
+        for: 5m
+        labels:
+          severity: warning
+          team: infrastructure
+          category: memory
+        annotations:
+          summary: "High swap usage on {{ $labels.instance }}"
+          description: >
+            Swap usage on {{ $labels.instance }} is {{ $value | printf "%.2f" }}%.
+            High swap usage indicates memory pressure and may degrade performance.
+
+      # ── OOM kills detected ─────────────────────────────────────────────────
+      - alert: OOMKillDetected
+        expr: |
+          increase(node_vmstat_oom_kill[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+          team: infrastructure
+          category: memory
+          pager: "true"
+        annotations:
+          summary: "OOM kill detected on {{ $labels.instance }}"
+          description: >
+            Out-of-memory killer has been triggered on {{ $labels.instance }}.
+            {{ $value }} process(es) killed in the last 5 minutes.
+
+      # ── Container memory > 80% of limit ───────────────────────────────────
+      - alert: ContainerHighMemoryUsage
+        expr: |
+          (container_memory_working_set_bytes / container_spec_memory_limit_bytes) * 100 > 80
+        for: 5m
+        labels:
+          severity: warning
+          team: infrastructure
+          category: memory
+        annotations:
+          summary: "Container {{ $labels.container }} using high memory"
+          description: >
+            Container {{ $labels.container }} in {{ $labels.pod }} is using
+            {{ $value | printf "%.2f" }}% of its memory limit.
+            Consider increasing the memory limit or optimizing the application.
+
+      # ── Container memory > 95% of limit ───────────────────────────────────
+      - alert: ContainerMemoryNearLimit
+        expr: |
+          (container_memory_working_set_bytes / container_spec_memory_limit_bytes) * 100 > 95
+        for: 1m
+        labels:
+          severity: critical
+          team: infrastructure
+          category: memory
+          pager: "true"
+        annotations:
+          summary: "Container {{ $labels.container }} near memory limit"
+          description: >
+            Container {{ $labels.container }} in {{ $labels.pod }} is at
+            {{ $value | printf "%.2f" }}% of its memory limit. OOM kill imminent.
+
+      # ── Memory leak detection (sustained growth) ───────────────────────────
+      - alert: PossibleMemoryLeak
+        expr: |
+          (
+            avg_over_time(container_memory_working_set_bytes[1h]) -
+            avg_over_time(container_memory_working_set_bytes[1h] offset 1h)
+          ) / avg_over_time(container_memory_working_set_bytes[1h] offset 1h) > 0.3
+        for: 30m
+        labels:
+          severity: warning
+          team: developers
+          category: memory
+        annotations:
+          summary: "Possible memory leak in {{ $labels.container }}"
+          description: >
+            Container {{ $labels.container }} memory has grown by
+            {{ $value | humanizePercentage }} over the last hour.
+            This may indicate a memory leak.
